@@ -5,12 +5,18 @@
 
 package com.liferay.search.experiences.internal.blueprint.query;
 
+import com.liferay.portal.kernel.json.JSONArray;
+import com.liferay.portal.kernel.json.JSONException;
+import com.liferay.portal.kernel.json.JSONFactoryUtil;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.json.JSONUtil;
 import com.liferay.portal.search.query.QueriesUtil;
 import com.liferay.portal.search.query.Query;
 import com.liferay.search.experiences.internal.blueprint.property.PropertyValidator;
 
+import java.nio.charset.StandardCharsets;
+
+import java.util.Base64;
 import java.util.Iterator;
 import java.util.Objects;
 
@@ -35,6 +41,8 @@ public class QueryConverter {
 		if (Objects.equals(type, "term")) {
 			return _toTermQuery(jsonObject.getJSONObject(type));
 		}
+
+		_validate(jsonObject);
 
 		return QueriesUtil.wrapper(
 			PropertyValidator.validate(JSONUtil.toString(jsonObject)));
@@ -65,6 +73,61 @@ public class QueryConverter {
 		}
 
 		return QueriesUtil.term(field, PropertyValidator.validate(object));
+	}
+
+	private void _validate(Object object) {
+		if (object instanceof JSONArray) {
+			for (Object item : (JSONArray)object) {
+				_validate(item);
+			}
+
+			return;
+		}
+
+		if (!(object instanceof JSONObject)) {
+			return;
+		}
+
+		JSONObject jsonObject = (JSONObject)object;
+
+		for (String key : jsonObject.keySet()) {
+			if (Objects.equals(key, "_index") || Objects.equals(key, "index")) {
+				throw new IllegalArgumentException(
+					"The key \"" + key + "\" is not allowed");
+			}
+
+			Object value = jsonObject.get(key);
+
+			if (Objects.equals(key, "wrapper") &&
+				(value instanceof JSONObject)) {
+
+				_validateWrapper((JSONObject)value);
+			}
+
+			_validate(value);
+		}
+	}
+
+	private void _validateWrapper(JSONObject jsonObject) {
+		Object query = jsonObject.get("query");
+
+		if (!(query instanceof String)) {
+			return;
+		}
+
+		Base64.Decoder decoder = Base64.getMimeDecoder();
+
+		try {
+			_validate(
+				JSONFactoryUtil.createJSONObject(
+					new String(
+						decoder.decode((String)query),
+						StandardCharsets.UTF_8)));
+		}
+		catch (JSONException jsonException) {
+			throw new IllegalArgumentException(
+				"Invalid \"wrapper\" query", jsonException);
+		}
 	}
 
 }
